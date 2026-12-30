@@ -107,11 +107,6 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
     return UPDATE_OLDER_ERROR;
   }
 
-  // esp_https_ota is hardwired to esp-tls/mbedTLS, whose precompiled build on this
-  // package can't negotiate TLS 1.3 (see SecureClient.h). Drive the OTA partition
-  // ourselves and stream the firmware through HttpDownloader, which runs over
-  // wolfSSL when FREEINK_NET_WOLFSSL is set, reusing its redirect handling for the
-  // GitHub -> CDN hop.
   // The download does not verify the server's certificate, so the image itself
   // must carry a valid signature. Fetch it first: without one, nothing is written.
   uint8_t signature[UpdateSignature::MAX_SIGNATURE_BYTES];
@@ -123,11 +118,22 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
     return true;
   });
   if (!signatureOk || signatureLen == 0) {
-    LOG_ERR("OTA", "No usable signature for %s", latestVersion.c_str());
-    return SIGNATURE_ERROR;
+    const int status = HttpDownloader::lastStatus();
+    LOG_ERR("OTA", "No usable signature for %s (HTTP %d)", latestVersion.c_str(), status);
+    return !signatureOk && status != 404 ? HTTP_ERROR : SIGNATURE_ERROR;
   }
+  // Signing the version too stops an older signed image from posing as this one.
   UpdateSignature imageSignature;
+  const std::string signedVersion = latestVersion + "\n";
+  if (!imageSignature.update(reinterpret_cast<const uint8_t*>(signedVersion.data()), signedVersion.size())) {
+    return INTERNAL_UPDATE_ERROR;
+  }
 
+  // esp_https_ota is hardwired to esp-tls/mbedTLS, whose precompiled build on this
+  // package can't negotiate TLS 1.3 (see SecureClient.h). Drive the OTA partition
+  // ourselves and stream the firmware through HttpDownloader, which runs over
+  // wolfSSL when FREEINK_NET_WOLFSSL is set, reusing its redirect handling for the
+  // GitHub -> CDN hop.
   const esp_partition_t* updatePartition = esp_ota_get_next_update_partition(nullptr);
   if (!updatePartition) {
     LOG_ERR("OTA", "No OTA partition available");

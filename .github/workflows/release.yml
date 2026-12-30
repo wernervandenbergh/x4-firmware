@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   build-release:
+    # This fork publishes signed releases through x4-release.yml instead.
+    if: github.repository == 'crosspoint-reader/crosspoint-reader'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

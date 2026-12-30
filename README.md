@@ -51,7 +51,7 @@ Check [our Devices page](https://crosspointreader.com/devices) for the full list
   - OPDS browser with saved servers (up to 8), search, pagination, and direct download; hold Back for one second and release in a catalog to return to the main menu
   - OTA update checks and installs from GitHub releases
 
-- **Customization**: night mode, multiple themes (Classic, Lyra, Lyra Extended, RoundedRaff), sleep screen modes including transparent overlays, front/side button remapping, status bar controls, power-button behavior, refresh cadence, and more.
+- **Customization**: night mode, multiple themes (Classic, Lyra, Lyra Extended, RoundedRaff, Rustig), sleep screen modes including transparent overlays, front/side button remapping, status bar controls, power-button behavior, refresh cadence, and more.
 
 - **Localization**: 34 UI languages and counting, including CJK font fallback and RTL support.
 
@@ -86,6 +86,11 @@ USB port or browser before assuming the device is locked. Only reach for the unl
 > the firmware you flashed doesn't support OTA, **there is no way out**.
 
 ## Install firmware
+
+> **This fork (X3/X4 only):** the steps below install the official CrossPoint firmware. For this fork, use the
+> "Custom .bin" step with `crosspoint-<version>-x3-x4.bin` from
+> [this fork's releases](https://github.com/wernervandenbergh/x4-firmware/releases). The first install is manual,
+> because official firmware does not check this fork. After that, use **Settings > System > Check for updates**.
 
 ### Web installer (recommended)
 

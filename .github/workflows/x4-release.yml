@@ -2,6 +2,14 @@ name: X4 release
 
 # Raising `version` in platformio.ini on develop builds, signs and publishes the
 # firmware. The reader finds it through Settings > System > Check for updates.
+#
+# The secret UPDATE_SIGNING_KEY holds the PEM private key that belongs to
+# scripts/update_public_key.pem. The signature covers the version, a newline and
+# the image, so an older image cannot be offered under a newer version.
+# To replace the key, change the PEM file, src/network/UpdateSignature.cpp and the
+# secret together. Installed readers only trust the old key, so install that
+# release by hand once.
+# Do not publish releases by hand: they lack the signature.
 on:
   workflow_dispatch:
   push:
@@ -15,6 +23,7 @@ concurrency: x4-release
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     env:
       PIO_CORE_VERSION: '6.1.19'
@@ -32,7 +41,13 @@ jobs:
         run: |
           version="$(sed -n 's/^version = //p' platformio.ini | head -n1)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if gh release view "$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          asset="crosspoint-${version}-x3-x4.bin"
+          if release="$(gh release view "$version" --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'if .isDraft then "draft" else .assets[].name end')"; then
+            if ! grep -qxF "$asset" <<< "$release" || ! grep -qxF "$asset.sig" <<< "$release"; then
+              echo "::error::Release $version exists without a signed image. Delete it or raise the version."
+              exit 1
+            fi
             echo "Version $version is already published."
             echo "needed=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -42,6 +57,10 @@ jobs:
             exit 1
           fi
           echo "needed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check that the firmware key matches the PEM file
+        if: steps.version.outputs.needed == 'true'
+        run: python3 -m unittest discover -s test -p test_update_key.py
 
       - uses: actions/setup-python@v6
         if: steps.version.outputs.needed == 'true'
@@ -65,6 +84,8 @@ jobs:
           pio pkg install -e "$PIO_ENV"
           uv pip install --python ~/.platformio/penv/bin/python "pioarduino==${PIO_CORE_VERSION}"
           pio run -e "$PIO_ENV" -j1
+          python3 scripts/build_release_license.py --env "$PIO_ENV" --output dist/LICENSE
+          test -s dist/LICENSE
 
       - name: Sign and publish
         if: steps.version.outputs.needed == 'true'
@@ -78,7 +99,9 @@ jobs:
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$SIGNING_KEY" > "$key"
-          openssl dgst -sha256 -sign "$key" -out "$asset.sig" "$asset"
-          openssl dgst -sha256 -verify scripts/update_public_key.pem -signature "$asset.sig" "$asset"
-          gh release create "$VERSION" "$asset" "$asset.sig" --repo "$GITHUB_REPOSITORY" \
+          signed="$(mktemp)"
+          { printf '%s\n' "$VERSION"; cat "$asset"; } > "$signed"
+          openssl dgst -sha256 -sign "$key" -out "$asset.sig" "$signed"
+          openssl dgst -sha256 -verify scripts/update_public_key.pem -signature "$asset.sig" "$signed"
+          gh release create "$VERSION" "$asset" "$asset.sig" dist/LICENSE --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "X4 firmware $VERSION" --notes "Built from ${GITHUB_SHA}."

@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// Checks a downloaded firmware image against its ECDSA P-256 signature.
+// Checks a firmware version and its downloaded image against an ECDSA P-256 signature.
 // The matching private key exists only as a secret of the release workflow.
 class UpdateSignature {
  public:

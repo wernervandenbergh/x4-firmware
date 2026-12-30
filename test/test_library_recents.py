@@ -90,8 +90,8 @@ def main():
     run_case(args.simulator.resolve(), artifacts, "library-delete", 1, False, library + deleted, "/Alpha.txt")
     run_case(args.simulator.resolve(), artifacts, "library-no-pins", 1, True, no_pins, "/crash_report.txt",
              recent_paths=["crash_report.txt", "My Clippings.txt"])
-    run_case(args.simulator.resolve(), artifacts, "grid-recents", 4, False, grid, "/Beta.txt")
-    run_case(args.simulator.resolve(), artifacts, "grid-current-crash", 4, True, current, "/Beta.txt")
+    run_case(args.simulator.resolve(), artifacts, "grid-recents", 5, False, grid, "/Beta.txt")
+    run_case(args.simulator.resolve(), artifacts, "grid-current-crash", 5, True, current, "/Beta.txt")
 
 
 if __name__ == "__main__":

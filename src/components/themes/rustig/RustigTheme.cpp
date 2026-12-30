@@ -53,7 +53,8 @@ bool drawCoverArt(const GfxRenderer& renderer, const RecentBook& book, const int
   if (!Storage.openFileForRead("HOME", UITheme::getCoverThumbPath(book.coverBmpPath, height), file)) return false;
   Bitmap bitmap(file);
   if (bitmap.parseHeaders() != BmpReaderError::Ok) return false;
-  const int width = renderer.bitmapWidth(bitmap);
+  const int maxWidth = renderer.getScreenWidth() - 2 * RustigMetrics::values.contentSidePadding;
+  const int width = std::min(renderer.bitmapWidth(bitmap), maxWidth);
   const Rect slot{centerX - width / 2, y, width, height};
   if (!BaseTheme::drawCoverThumbFill(renderer, bitmap, slot)) return false;
   renderer.maskRoundedRectOutsideCorners(slot.x, slot.y, slot.width, slot.height, COVER_RADIUS, Color::White);

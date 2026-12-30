@@ -25,7 +25,10 @@ bool UpdateSignature::update(const uint8_t* data, const size_t len) {
 
 bool UpdateSignature::verify(const uint8_t* signature, const size_t signatureLen) {
   uint8_t digest[WC_SHA256_DIGEST_SIZE];
-  if (!ready || wc_Sha256Final(&sha, digest) != 0) return false;
+  if (!ready || wc_Sha256Final(&sha, digest) != 0) {
+    LOG_ERR("OTA", "Cannot finish image hash");
+    return false;
+  }
   ready = false;
 
   // ecc_key is too large for the task stack.
@@ -35,9 +38,11 @@ bool UpdateSignature::verify(const uint8_t* signature, const size_t signatureLen
     return false;
   }
   int valid = 0;
-  const bool checked =
-      wc_ecc_import_x963_ex(PUBLIC_KEY, sizeof(PUBLIC_KEY), key.get(), ECC_SECP256R1) == 0 &&
-      wc_ecc_verify_hash(signature, static_cast<word32>(signatureLen), digest, sizeof(digest), &valid, key.get()) == 0;
+  int err = wc_ecc_import_x963_ex(PUBLIC_KEY, sizeof(PUBLIC_KEY), key.get(), ECC_SECP256R1);
+  if (err == 0) {
+    err = wc_ecc_verify_hash(signature, static_cast<word32>(signatureLen), digest, sizeof(digest), &valid, key.get());
+  }
   wc_ecc_free(key.get());
-  return checked && valid == 1;
+  if (err != 0) LOG_ERR("OTA", "Signature check failed: %d", err);
+  return err == 0 && valid == 1;
 }

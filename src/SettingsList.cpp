@@ -137,8 +137,8 @@ constexpr auto SLEEP_SCREEN_VALUES = [] {
 }();
 
 // Cover Grid must stay last: expand() drops it on boards that do not support it.
-constexpr StrId UI_THEME_IDS[] = {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED,
-                                  StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_COVER_GRID};
+constexpr StrId UI_THEME_IDS[] = {StrId::STR_THEME_CLASSIC,     StrId::STR_THEME_LYRA,   StrId::STR_THEME_LYRA_EXTENDED,
+                                  StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_RUSTIG, StrId::STR_THEME_COVER_GRID};
 
 constexpr SettingDef SETTINGS_TABLE[] = {
     // --- Display ---

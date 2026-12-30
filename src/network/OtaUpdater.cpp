@@ -18,9 +18,10 @@
 #include "FirmwareBoardTag.h"
 #include "FirmwareFlasher.h"
 #include "OtaVersion.h"
+#include "UpdateSignature.h"
 
 namespace {
-constexpr char latestReleaseUrl[] = "https://api.github.com/repos/crosspoint-reader/crosspoint-reader/releases/latest";
+constexpr char latestReleaseUrl[] = "https://api.github.com/repos/wernervandenbergh/x4-firmware/releases/latest";
 }  // namespace
 
 OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
@@ -111,6 +112,22 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
   // ourselves and stream the firmware through HttpDownloader, which runs over
   // wolfSSL when FREEINK_NET_WOLFSSL is set, reusing its redirect handling for the
   // GitHub -> CDN hop.
+  // The download does not verify the server's certificate, so the image itself
+  // must carry a valid signature. Fetch it first: without one, nothing is written.
+  uint8_t signature[UpdateSignature::MAX_SIGNATURE_BYTES];
+  size_t signatureLen = 0;
+  const bool signatureOk = HttpDownloader::fetchUrl(otaUrl + ".sig", [&](const uint8_t* data, size_t len) {
+    if (len > sizeof(signature) - signatureLen) return false;
+    std::memcpy(signature + signatureLen, data, len);
+    signatureLen += len;
+    return true;
+  });
+  if (!signatureOk || signatureLen == 0) {
+    LOG_ERR("OTA", "No usable signature for %s", latestVersion.c_str());
+    return SIGNATURE_ERROR;
+  }
+  UpdateSignature imageSignature;
+
   const esp_partition_t* updatePartition = esp_ota_get_next_update_partition(nullptr);
   if (!updatePartition) {
     LOG_ERR("OTA", "No OTA partition available");
@@ -161,7 +178,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
               static_cast<int>(board_tag::boardNameLen()), board_tag::boardName());
       return false;  // abort the transfer
     }
-    if (esp_ota_write(otaHandle, data, len) != ESP_OK) {
+    if (!imageSignature.update(data, len) || esp_ota_write(otaHandle, data, len) != ESP_OK) {
       flashOk = false;
       return false;  // abort the transfer
     }
@@ -189,6 +206,12 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
     LOG_ERR("OTA", "Firmware install failed (%s)", flashOk ? "download" : "flash write");
     esp_ota_abort(otaHandle);
     return flashOk ? HTTP_ERROR : INTERNAL_UPDATE_ERROR;
+  }
+
+  if (!imageSignature.verify(signature, signatureLen)) {
+    LOG_ERR("OTA", "Firmware install aborted: signature does not match");
+    esp_ota_abort(otaHandle);
+    return SIGNATURE_ERROR;
   }
 
   esp_err = esp_ota_end(otaHandle);  // verifies the written image

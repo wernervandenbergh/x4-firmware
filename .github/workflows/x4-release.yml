@@ -1,0 +1,84 @@
+name: X4 release
+
+# Raising `version` in platformio.ini on develop builds, signs and publishes the
+# firmware. The reader finds it through Settings > System > Check for updates.
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths: [platformio.ini]
+
+permissions:
+  contents: write
+
+concurrency: x4-release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      PIO_CORE_VERSION: '6.1.19'
+      PIO_ENV: gh_release
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Read version
+        id: version
+        env:
+          SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          version="$(sed -n 's/^version = //p' platformio.ini | head -n1)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Version $version is already published."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::Add the repository secret UPDATE_SIGNING_KEY first."
+            exit 1
+          fi
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v6
+        if: steps.version.outputs.needed == 'true'
+        with:
+          python-version: '3.13'
+
+      - uses: astral-sh/setup-uv@v7
+        if: steps.version.outputs.needed == 'true'
+        with:
+          enable-cache: false
+
+      - name: Build firmware
+        if: steps.version.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v${PIO_CORE_VERSION}.zip
+          uv pip install --system -U "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2" \
+            "rich-click>=1.8.6" "zopfli>=0.2.2" "intelhex>=2.3.0" "rich>=14.0.0" "urllib3<2" \
+            "cryptography>=45.0.3" "certifi>=2025.8.3" "ecdsa>=0.19.1" "bitstring>=4.3.1" \
+            "reedsolo>=1.5.3,<1.8" "esp-idf-size>=2.0.0" "esp-coredump>=1.14.0"
+          pio pkg install -e "$PIO_ENV"
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==${PIO_CORE_VERSION}"
+          pio run -e "$PIO_ENV" -j1
+
+      - name: Sign and publish
+        if: steps.version.outputs.needed == 'true'
+        env:
+          SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          asset="crosspoint-${VERSION}-x3-x4.bin"
+          cp ".pio/build/${PIO_ENV}/firmware.bin" "$asset"
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          openssl dgst -sha256 -sign "$key" -out "$asset.sig" "$asset"
+          openssl dgst -sha256 -verify scripts/update_public_key.pem -signature "$asset.sig" "$asset"
+          gh release create "$VERSION" "$asset" "$asset.sig" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "X4 firmware $VERSION" --notes "Built from ${GITHUB_SHA}."
